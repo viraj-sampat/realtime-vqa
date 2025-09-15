@@ -1,0 +1,12 @@
+detector:
+  backend: "yolo_v8"
+  yolo_v8:
+    weights: "yolov8n.pt"   # small & fast, free
+    imgsz: 640
+
+captioner:
+  backend: "blip"
+  blip:
+    model_name: "Salesforce/blip-image-captioning-base"
+    device: "auto"           # auto/cuda/cpu
+    fp16: true

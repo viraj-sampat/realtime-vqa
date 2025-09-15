@@ -1,0 +1,24 @@
+# Core
+opencv-python
+numpy
+pillow
+pyyaml
+tqdm
+
+# Torch: install CUDA wheel separately per README (see README for command)
+torch==2.6.0
+torchvision==0.21.0
+torchaudio==2.6.0
+
+# Detection
+ultralytics>=8.2.0
+
+# Captioning (local, no API)
+transformers>=4.41
+accelerate
+safetensors
+sentencepiece
+
+# Service
+fastapi
+uvicorn[standard]

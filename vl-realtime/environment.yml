@@ -1,0 +1,9 @@
+name: vl-realtime
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip>=23.3
+  - ffmpeg
+  - pip:
+      - -r requirements.txt
