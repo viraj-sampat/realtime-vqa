@@ -63,6 +63,7 @@ python -m src.server.api
 
   * YOLOv8n (`yolov8n.pt`)
   * BLIP base (`Salesforce/blip-image-captioning-base`)
+  * VQA chat: Qwen2-VL 2B Instruct (`Qwen/Qwen2-VL-2B-Instruct`)
 
 ## Notes
 
@@ -85,6 +86,20 @@ python -m src.server.api
   pip install --index-url https://download.pytorch.org/whl/cu124 torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0
   ```
 * **Conda/pip mixing causing conflicts (NumPy/Scipy/Numba)**: Avoid mixing conda-installed scientific packages with pip upgrades in the same env. Prefer this minimal env (from `environment.yml`) and install everything else with pip as shown above. If you see resolver warnings, remove legacy packages you don’t need (e.g., `conda remove scipy numba daal4py`) or create a fresh env.
+
+## Docker (GPU)
+
+Build and run the FastAPI server with GPU acceleration using NVIDIA Container Toolkit:
+
+```bash
+docker build -t vl-realtime ./vl-realtime
+docker run --gpus all -p 8000:8000 vl-realtime
+# open http://localhost:8000 to view video + chat
+```
+
+Notes:
+- Image installs cu124 Torch wheels inside `python:3.11-slim` and requires a host GPU driver compatible with CUDA 12.4.
+- For better cold-starts, you can persist HF cache: `-v hf:/root/.cache/huggingface`.
 
 ## License
 

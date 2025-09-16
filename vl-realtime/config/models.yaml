@@ -10,3 +10,14 @@ captioner:
     model_name: "Salesforce/blip-image-captioning-base"
     device: "auto"           # auto/cuda/cpu
     fp16: true
+
+vqa:
+  backend: "qwenvl"
+  blip_vqa:
+    model_name: "Salesforce/blip-vqa-base"
+    device: "auto"
+    fp16: true
+  qwenvl:
+    model_name: "Qwen/Qwen2-VL-2B-Instruct"
+    device: "auto"
+    fp16: true
