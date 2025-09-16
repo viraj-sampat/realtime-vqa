@@ -1,6 +1,9 @@
 const q = document.getElementById('q');
 const askBtn = document.getElementById('ask');
 const messages = document.getElementById('messages');
+const temperature = document.getElementById('temperature');
+const tempVal = document.getElementById('tempVal');
+const maxTokens = document.getElementById('maxTokens');
 
 function appendMessage(role, text) {
   const div = document.createElement('div');
@@ -21,7 +24,11 @@ async function send() {
     const res = await fetch('/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question: text })
+      body: JSON.stringify({
+        question: text,
+        max_new_tokens: parseInt(maxTokens.value || '128', 10),
+        temperature: parseFloat(temperature.value || '0.8')
+      })
     });
     const json = await res.json();
     appendMessage('assistant', json.answer || '(no answer)');
@@ -41,3 +48,10 @@ q.addEventListener('keydown', (e) => {
     send();
   }
 });
+
+// Reflect slider value in UI
+if (temperature && tempVal) {
+  const sync = () => { tempVal.textContent = Number(temperature.value).toFixed(2); };
+  temperature.addEventListener('input', sync);
+  sync();
+}

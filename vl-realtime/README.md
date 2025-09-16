@@ -63,6 +63,7 @@ python -m src.server.api
 
   * YOLOv8n (`yolov8n.pt`)
   * BLIP base (`Salesforce/blip-image-captioning-base`)
+  * VQA chat: Qwen2-VL 2B Instruct (`Qwen/Qwen2-VL-2B-Instruct`)
 
 ## Notes
 

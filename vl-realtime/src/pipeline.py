@@ -5,6 +5,7 @@ from src.visualize import draw_box_label, put_caption, put_fps
 from src.detector.yolo_v8 import YOLOv8Detector
 from src.caption.blip import BLIPCaptioner
 from src.caption.blip_vqa import BLIPVQA
+from src.caption.qwenvl import QwenVL
 
 
 def build_detector(cfg):
@@ -18,8 +19,16 @@ def build_captioner(cfg):
 
 
 def build_vqa(cfg):
-    m = cfg["vqa"]["blip_vqa"]
-    return BLIPVQA(model_name=m["model_name"], device=m["device"], fp16=m["fp16"]) 
+    vqa_cfg = cfg["vqa"]
+    backend = vqa_cfg.get("backend", "blip_vqa")
+    if backend == "qwenvl":
+        m = vqa_cfg["qwenvl"]
+        return QwenVL(model_name=m["model_name"], device=m["device"], fp16=m["fp16"]) 
+    elif backend == "blip_vqa":
+        m = vqa_cfg["blip_vqa"]
+        return BLIPVQA(model_name=m["model_name"], device=m["device"], fp16=m["fp16"]) 
+    else:
+        raise ValueError(f"Unknown VQA backend: {backend}")
 
 
 def run_realtime(cfg_path="config/default.yaml", models_path="config/models.yaml"):

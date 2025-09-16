@@ -105,7 +105,12 @@ def video():
 
 class ChatRequest(BaseModel):
     question: str
-    max_new_tokens: int | None = 20
+    max_new_tokens: int | None = 128
+    temperature: float | None = 0.8
+    top_p: float | None = 0.9
+    top_k: int | None = 50
+    repetition_penalty: float | None = 1.1
+    do_sample: bool | None = True
 
 
 @app.post("/chat")
@@ -113,7 +118,16 @@ async def chat(req: ChatRequest):
     frame = _cam.get_latest()
     if frame is None:
         return {"answer": "No frame available yet. Please try again in a moment."}
-    ans = _vqa.answer_from_bgr(frame, req.question, max_new_tokens=req.max_new_tokens or 20)
+    ans = _vqa.answer_from_bgr(
+        frame,
+        req.question,
+        max_new_tokens=req.max_new_tokens or 128,
+        temperature=req.temperature if req.temperature is not None else 0.8,
+        top_p=req.top_p if req.top_p is not None else 0.9,
+        top_k=req.top_k if req.top_k is not None else 50,
+        repetition_penalty=req.repetition_penalty if req.repetition_penalty is not None else 1.1,
+        do_sample=req.do_sample if req.do_sample is not None else True,
+    )
     return {"answer": ans}
 
 

@@ -30,6 +30,18 @@
     <div class="chat">
       <div class="chat-header">Ask about the scene</div>
       <div id="messages" class="messages"></div>
+
+      <div style="padding: 10px 16px; border-top: 1px solid #22252b; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: center;">
+        <label style="display:flex; flex-direction:column; gap:6px;">
+          <span>Creativity (temperature): <b id="tempVal">0.8</b></span>
+          <input id="temperature" type="range" min="0.0" max="1.5" step="0.05" value="0.8">
+        </label>
+        <label style="display:flex; flex-direction:column; gap:6px;">
+          <span>Max tokens:</span>
+          <input id="maxTokens" type="number" min="32" max="512" step="16" value="128" style="padding:8px 10px; background:#0b0d12; border:1px solid #22252b; color:#e5e7eb; border-radius:6px;">
+        </label>
+      </div>
+
       <div class="input">
         <input id="q" type="text" placeholder="What is on the table?" />
         <button id="ask">Send</button>

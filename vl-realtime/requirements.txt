@@ -14,7 +14,7 @@ torchaudio==2.6.0
 ultralytics>=8.2.0
 
 # Captioning (local, no API)
-transformers>=4.41
+transformers>=4.45
 accelerate
 safetensors
 sentencepiece
