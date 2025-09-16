@@ -2,75 +2,12 @@
 # VL Realtime (Bounding Boxes + Scene Captioning)
 
 Real-time vision pipeline with:
-- **Bounding boxes** via Qwen2‑VL (VLM zero-shot detection)
-- **Segmentation masks** via SAM 2.1 (or SAM v1 fallback)
-- **Scene chat/Q&A** via Qwen2‑VL
-- Optional **scene captioning** via BLIP
-Runs locally with **OpenCV** overlay. Minimal **FastAPI** app for live video + chat. **No paid APIs**.
-
-## Features
-- Webcam or video file input
-- YOLOv8 (Ultralytics) bounding boxes
-- Scene caption via BLIP (local Hugging Face model)
-- Real-time overlay with FPS HUD
-- CUDA acceleration (tested with NVIDIA RTX 3070 Ti)
-- Optional FastAPI service for `POST /infer`
-
-## Quick Start
-
-### 1) Create Conda env
-```bash
-conda env create -f environment.yml
-conda activate vl-realtime
-````
-
-### 2) Install PyTorch with CUDA (RTX 3070 Ti)
-
-Install using pip inside your conda environment (CUDA 12.4 wheels):
-
-```bash
-pip install --index-url https://download.pytorch.org/whl/cu124 torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0
-```
-
-Note: Requires an NVIDIA driver that supports CUDA 12.4. If your driver is older, either update it or use a fallback (e.g., CPU-only wheels or older CUDA builds).
-
-> If you lack CUDA drivers, you can fallback to CPU by skipping the command above (but it will be slow).
-
-### 3) Install project dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-### 4) Verify install
-
-```bash
-python -c "import torch, torchvision, torchaudio, cv2; print('torch', torch.__version__, 'vision', torchvision.__version__, 'audio', torchaudio.__version__, 'cuda', torch.cuda.is_available())"
-```
-
-### 5) Run real-time app (ESC to quit)
-
-```bash
-python -m src.app --config config/default.yaml
-```
-
-### 6) Run API server (optional)
-
-```bash
-python -m src.server.api
-# then open Swagger at http://localhost:8000/docs
-```
-
-## Config
-
-* `config/default.yaml`: runtime config (device, thresholds, UI toggles)
+- **Bounding boxes** `config/default.yaml`: runtime config (device, thresholds, UI toggles)
 * `config/models.yaml`: model choices/weights; defaults:
-  * Detection: Qwen2‑VL 2B Instruct (`Qwen/Qwen2-VL-2B-Instruct`)
-  * VQA chat: Qwen2‑VL 2B Instruct (`Qwen/Qwen2-VL-2B-Instruct`)
-  * Optional caption: BLIP base (`Salesforce/blip-image-captioning-base`)
-  * Segmentation: SAM 2.1 (requires local checkpoint), fallback SAM v1
-  * VQA chat: Qwen2-VL 2B Instruct (`Qwen/Qwen2-VL-2B-Instruct`)
-
+  * Detection backend: `yolo_v8` with `yolov8s.pt` (switch to `qwen_vl` for zero-shot boxes)
+  * Captioner backend: `blip` with `Salesforce/blip-image-captioning-base`
+  * VQA backend: `qwenvl` with `Qwen/Qwen2-VL-2B-Instruct` (optional `blip_vqa`)
+  * Segmenter backend: `sam_v1` with `sam_vit_b_01ec64.pth` (optional `sam2`, or disable with CLI flag)
 ## Notes
 
 * Everything runs locally, offline after the first model download.
@@ -159,3 +96,19 @@ MIT
 
 Please generate all files exactly as specified and ensure the code is syntactically correct and runnable.
 ```
+
+### Runtime Model Options
+
+The CLI for both the local app (python -m src.app) and the server (python -m src.server.api) accepts optional backend overrides so you can mix and match components without editing YAML.
+Valid choices are defined in config/models.yaml:
+
+- Detectors: yolo_v8, qwen_vl
+- Captioners: blip
+- VQA / chat: qwenvl, blip_vqa
+- Segmenters: sam2, sam_v1, none (disables masks)
+
+Default combination: detector yolo_v8 + captioner blip + VQA qwenvl + segmenter sam_v1 (masks enabled).
+
+Examples:
+    python -m src.app --detector-backend qwen_vl --segmenter-backend none
+    python -m src.server.api --vqa-backend blip_vqa --detector-backend yolo_v8
