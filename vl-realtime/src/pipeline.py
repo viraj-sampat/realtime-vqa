@@ -4,6 +4,7 @@ from src.capture import open_source, read_frame
 from src.visualize import draw_box_label, put_caption, put_fps
 from src.detector.yolo_v8 import YOLOv8Detector
 from src.caption.blip import BLIPCaptioner
+from src.caption.blip_vqa import BLIPVQA
 
 
 def build_detector(cfg):
@@ -14,6 +15,11 @@ def build_detector(cfg):
 def build_captioner(cfg):
     m = cfg["captioner"]["blip"]
     return BLIPCaptioner(model_name=m["model_name"], device=m["device"], fp16=m["fp16"]) 
+
+
+def build_vqa(cfg):
+    m = cfg["vqa"]["blip_vqa"]
+    return BLIPVQA(model_name=m["model_name"], device=m["device"], fp16=m["fp16"]) 
 
 
 def run_realtime(cfg_path="config/default.yaml", models_path="config/models.yaml"):

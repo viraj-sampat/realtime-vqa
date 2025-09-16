@@ -22,3 +22,4 @@ sentencepiece
 # Service
 fastapi
 uvicorn[standard]
+python-multipart
