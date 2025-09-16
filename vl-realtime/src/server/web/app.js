@@ -4,6 +4,10 @@ const messages = document.getElementById('messages');
 const temperature = document.getElementById('temperature');
 const tempVal = document.getElementById('tempVal');
 const maxTokens = document.getElementById('maxTokens');
+const showMasks = document.getElementById('showMasks');
+const maskColor = document.getElementById('maskColor');
+const maskAlpha = document.getElementById('maskAlpha');
+const alphaVal = document.getElementById('alphaVal');
 
 function appendMessage(role, text) {
   const div = document.createElement('div');
@@ -55,3 +59,39 @@ if (temperature && tempVal) {
   temperature.addEventListener('input', sync);
   sync();
 }
+
+// Settings helpers
+async function loadSettings() {
+  try {
+    const res = await fetch('/settings');
+    const s = await res.json();
+    if (typeof s.show_masks === 'boolean') showMasks.checked = s.show_masks;
+    if (typeof s.mask_color === 'string') maskColor.value = s.mask_color;
+    if (typeof s.mask_alpha === 'number') {
+      maskAlpha.value = String(s.mask_alpha);
+      alphaVal.textContent = Number(s.mask_alpha).toFixed(2);
+    }
+  } catch {}
+}
+
+async function postSettings(partial) {
+  try {
+    await fetch('/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(partial)
+    });
+  } catch {}
+}
+
+function wireSettings() {
+  showMasks.addEventListener('change', () => postSettings({ show_masks: showMasks.checked }));
+  maskColor.addEventListener('change', () => postSettings({ mask_color: maskColor.value }));
+  const syncAlpha = () => { alphaVal.textContent = Number(maskAlpha.value).toFixed(2); };
+  maskAlpha.addEventListener('input', syncAlpha);
+  maskAlpha.addEventListener('change', () => postSettings({ mask_alpha: parseFloat(maskAlpha.value) }));
+  syncAlpha();
+}
+
+// Init
+loadSettings().then(wireSettings);

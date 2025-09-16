@@ -1,7 +1,12 @@
 ````markdown
 # VL Realtime (Bounding Boxes + Scene Captioning)
 
-Real-time **object detection** (YOLOv8) with **bounding boxes** and **scene-level captioning** (BLIP) on your local machine. Uses **OpenCV** for capture/overlay. Optional **FastAPI** endpoint for image inference. **No paid APIs**.
+Real-time vision pipeline with:
+- **Bounding boxes** via Qwen2‑VL (VLM zero-shot detection)
+- **Segmentation masks** via SAM 2.1 (or SAM v1 fallback)
+- **Scene chat/Q&A** via Qwen2‑VL
+- Optional **scene captioning** via BLIP
+Runs locally with **OpenCV** overlay. Minimal **FastAPI** app for live video + chat. **No paid APIs**.
 
 ## Features
 - Webcam or video file input
@@ -60,9 +65,10 @@ python -m src.server.api
 
 * `config/default.yaml`: runtime config (device, thresholds, UI toggles)
 * `config/models.yaml`: model choices/weights; defaults:
-
-  * YOLOv8n (`yolov8n.pt`)
-  * BLIP base (`Salesforce/blip-image-captioning-base`)
+  * Detection: Qwen2‑VL 2B Instruct (`Qwen/Qwen2-VL-2B-Instruct`)
+  * VQA chat: Qwen2‑VL 2B Instruct (`Qwen/Qwen2-VL-2B-Instruct`)
+  * Optional caption: BLIP base (`Salesforce/blip-image-captioning-base`)
+  * Segmentation: SAM 2.1 (requires local checkpoint), fallback SAM v1
   * VQA chat: Qwen2-VL 2B Instruct (`Qwen/Qwen2-VL-2B-Instruct`)
 
 ## Notes
@@ -70,10 +76,46 @@ python -m src.server.api
 * Everything runs locally, offline after the first model download.
 * No API keys or paid services required.
 * For better FPS, try:
-
-  * Lower `img_size` to 512 or 448
-  * Use `yolov8n.pt` or `yolov8s.pt`
+  
+  * Reduce detector refresh (frames) in `src/server/api.py` (search for `i % 5 == 0`)
+  * Use smaller Qwen2‑VL model or switch back to YOLOv8 in `config/models.yaml` for boxes
+  * Disable `visualize.show_masks` or limit mask refresh
   * Reduce caption refresh rate (see `src/pipeline.py`)
+
+## Segmentation (SAM 2.1 or SAM v1)
+
+This repo supports masks from Meta SAM 2.1 (preferred) with a fallback to SAM v1.
+
+- Configure in `config/models.yaml` under `segmenter`:
+  - `backend: "sam2"` for SAM 2.1 or `backend: "sam_v1"` for SAM v1
+  - Set your local `checkpoint` path and (for SAM 2.1) the `model_cfg`
+  - Toggle overlay via `visualize.show_masks`
+
+Example (SAM 2.1):
+```yaml
+segmenter:
+  backend: "sam2"
+  sam2:
+    checkpoint: "checkpoints/sam2.1_hiera_large.pt"
+    model_cfg: "sam2_hiera_l.yaml"
+    device: "auto"
+    fp16: true
+```
+
+Fallback (SAM v1):
+```yaml
+segmenter:
+  backend: "sam_v1"
+  sam_v1:
+    checkpoint: "checkpoints/sam_vit_h_4b8939.pth"
+    model_type: "vit_h"
+    device: "auto"
+    fp16: true
+```
+
+Install notes:
+- SAM v1 is installed automatically via `segment-anything` in `requirements.txt`.
+- SAM 2.1 Python package may not be on PyPI; install from source if needed (e.g., `pip install git+https://github.com/facebookresearch/segment-anything-2`). Ensure your CUDA/driver setup matches its requirements.
 
 ## Troubleshooting
 

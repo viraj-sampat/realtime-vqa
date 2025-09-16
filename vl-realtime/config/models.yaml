@@ -1,8 +1,20 @@
 detector:
   backend: "yolo_v8"
   yolo_v8:
-    weights: "yolov8n.pt"   # small & fast, free
+    weights: "yolov8s.pt"   # better accuracy; use yolov8n.pt for max speed
     imgsz: 640
+  qwen_vl:
+    model_name: "Qwen/Qwen2-VL-2B-Instruct"
+    device: "auto"
+    fp16: true
+    max_objects: 8
+    resize_shorter: 768
+    max_new_tokens: 128
+    temperature: 0.2
+    top_p: 0.8
+    top_k: 40
+    repetition_penalty: 1.05
+    do_sample: true
 
 captioner:
   backend: "blip"
@@ -21,3 +33,20 @@ vqa:
     model_name: "Qwen/Qwen2-VL-2B-Instruct"
     device: "auto"
     fp16: true
+
+segmenter:
+  backend: "sam_v1"
+  sam2:
+    # Provide your local path to the SAM 2.1 checkpoint and model config
+    checkpoint: "checkpoints/sam2.1_hiera_large.pt"
+    model_cfg: "sam2_hiera_l.yaml"
+    device: "auto"
+    fp16: true
+    max_side: 640
+  sam_v1:
+    # Fallback: SAM v1 checkpoint path (if sam2 is unavailable)
+    checkpoint: "checkpoints/sam_vit_b_01ec64.pth"
+    model_type: "vit_b"
+    device: "auto"
+    fp16: false
+    max_side: 640

@@ -15,6 +15,13 @@ visualize:
   show_labels: true
   show_scene_caption: true
   show_fps: true
+  show_masks: true
+
+performance:
+  # Background inference cadence and sizes
+  detector_period_ms: 200     # run detector every 200ms (~5 FPS)
+  segmenter_period_ms: 250    # run segmenter every 250ms (~4 FPS)
+  stream_max_side: 960        # downscale output stream's max side for bandwidth
 
 server:
   host: "0.0.0.0"

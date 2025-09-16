@@ -23,3 +23,6 @@ sentencepiece
 fastapi
 uvicorn[standard]
 python-multipart
+
+# Segmentation
+segment-anything
