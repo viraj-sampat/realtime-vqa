@@ -50,6 +50,34 @@ _last_masks = []
 _state_lock = threading.Lock()
 
 
+def _build_segmentation_context(dets, masks, frame_shape):
+    if not dets or not masks:
+        return ""
+    H, W = frame_shape[:2]
+    total_pixels = float(max(1, H * W))
+    parts = []
+    for det, mask in zip(dets, masks):
+        if mask is None:
+            continue
+        try:
+            count = float(np.count_nonzero(mask))
+        except Exception:
+            continue
+        if count <= 0:
+            continue
+        frac = max(0.0, min(100.0, (count / total_pixels) * 100.0))
+        box = det.get("box", [0, 0, 0, 0])
+        label = det.get("label", "object")
+        try:
+            bx = [int(round(v)) for v in box]
+        except Exception:
+            bx = [0, 0, 0, 0]
+        parts.append(f"{label} (~{frac:.1f}% area) near box {bx}")
+    if not parts:
+        return ""
+    return "Segmentation summary: " + "; ".join(parts) + "."
+
+
 class _Camera:
     def __init__(self, source: str, webcam_index: int = 0):
         if source == "webcam":
@@ -205,9 +233,17 @@ async def chat(req: ChatRequest):
     frame = _cam.get_latest()
     if frame is None:
         return {"answer": "No frame available yet. Please try again in a moment."}
+    with _state_lock:
+        dets_snapshot = list(_last_dets)
+        masks_snapshot = list(_last_masks)
+    seg_context = _build_segmentation_context(dets_snapshot, masks_snapshot, frame.shape)
+    question = req.question
+    if seg_context:
+        question = f"{seg_context}
+Use this context to answer the question: {req.question}"
     ans = _vqa.answer_from_bgr(
         frame,
-        req.question,
+        question,
         max_new_tokens=req.max_new_tokens or 128,
         temperature=req.temperature if req.temperature is not None else 0.8,
         top_p=req.top_p if req.top_p is not None else 0.9,
