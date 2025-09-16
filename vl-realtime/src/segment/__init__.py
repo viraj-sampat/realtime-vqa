@@ -1,0 +1,2 @@
+from .sam2 import SAM2Segmenter
+

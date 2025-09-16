@@ -1,4 +1,5 @@
 import cv2
+import numpy as np
 
 
 def draw_box_label(frame, box, label, score=None, color=(0,255,0)):
@@ -18,3 +19,13 @@ def put_fps(frame, fps):
     h = frame.shape[0]
     cv2.putText(frame, f"FPS: {fps:.1f}", (10, h-10), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255,255,255), 2)
     return frame
+
+
+def overlay_mask(frame, mask, color=(0, 255, 0), alpha=0.4):
+    if mask.dtype != bool:
+        mask = mask.astype(bool)
+    overlay = frame.copy()
+    overlay[mask] = (
+        (1 - alpha) * overlay[mask] + alpha * np.array(color, dtype=np.float32)
+    ).astype(np.uint8)
+    return overlay

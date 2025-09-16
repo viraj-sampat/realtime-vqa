@@ -6,8 +6,10 @@ from fastapi import FastAPI, UploadFile, File
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from typing import Optional, Tuple
 from src.pipeline import build_detector, build_captioner, build_vqa
-from src.visualize import draw_box_label
+from src.visualize import draw_box_label, overlay_mask, put_caption
+from src.segment.sam2 import SAM2Segmenter
 
 
 app = FastAPI()
@@ -17,6 +19,35 @@ _models = yaml.safe_load(open("config/models.yaml"))
 _detector = build_detector({"detector": _models["detector"], **_cfg})
 _captioner = build_captioner({"captioner": _models["captioner"]})
 _vqa = build_vqa({"vqa": _models["vqa"]})
+
+# Segmenter
+_seg_cfg = _models.get("segmenter", {})
+_seg_backend = _seg_cfg.get("backend", "sam2")
+_seg_params = _seg_cfg.get(_seg_backend, {})
+_segmenter = None
+try:
+    _segmenter = SAM2Segmenter(backend=_seg_backend, **_seg_params)
+except Exception as e:
+    print(f"[segmenter] failed to init '{_seg_backend}': {e}")
+    # Try fallback to SAM v1 if configured
+    try:
+        _segmenter = SAM2Segmenter(backend="sam_v1", **_seg_cfg.get("sam_v1", {}))
+        print("[segmenter] fallback to sam_v1 initialized")
+    except Exception as e2:
+        print(f"[segmenter] sam_v1 fallback failed: {e2}")
+        _segmenter = None
+print(f"[segmenter] backend active: {('none' if _segmenter is None else _segmenter.backend)}")
+
+# Performance tuning
+_perf = _cfg.get("performance", {})
+_det_period = max(0.05, float(_perf.get("detector_period_ms", 200)) / 1000.0)
+_seg_period = max(0.05, float(_perf.get("segmenter_period_ms", 500)) / 1000.0)
+_stream_max_side = int(_perf.get("stream_max_side", 960))
+
+# Shared inference state
+_last_dets = []
+_last_masks = []
+_state_lock = threading.Lock()
 
 
 class _Camera:
@@ -62,6 +93,44 @@ class _Camera:
 _cam = _Camera(_cfg.get("source", "webcam"), _cfg.get("webcam_index", 0))
 
 
+def _infer_loop():
+    next_det = 0.0
+    next_seg = 0.0
+    while True:
+        frame = _cam.get_latest()
+        if frame is None:
+            time.sleep(0.01)
+            continue
+        now = time.time()
+        if now >= next_det:
+            try:
+                dets = _detector(frame)
+            except Exception:
+                dets = []
+            with _state_lock:
+                global _last_dets
+                _last_dets = dets
+            next_det = now + _det_period
+        if now >= next_seg and _ui_state.get("show_masks", False) and _segmenter is not None:
+            with _state_lock:
+                dets_snapshot = list(_last_dets)
+            try:
+                boxes = [d["box"] for d in dets_snapshot]
+                masks = _segmenter.masks_from_boxes(frame, boxes) if boxes else []
+            except Exception as e:
+                print(f"[segmenter] mask computation failed: {e}")
+                masks = []
+            with _state_lock:
+                global _last_masks
+                _last_masks = masks
+            next_seg = now + _seg_period
+        time.sleep(0.005)
+
+
+# Start background inference
+threading.Thread(target=_infer_loop, daemon=True).start()
+
+
 @app.post("/infer")
 async def infer(file: UploadFile = File(...)):
     data = await file.read()
@@ -72,29 +141,47 @@ async def infer(file: UploadFile = File(...)):
 
 
 def _mjpeg_stream():
-    last_dets = []
-    i = 0
     while True:
         frame = _cam.get_latest()
         if frame is None:
             time.sleep(0.01)
             continue
-        # Update detections every 5 frames to reduce load
-        if i % 5 == 0:
-            try:
-                last_dets = _detector(frame)
-            except Exception:
-                last_dets = []
         canvas = frame.copy()
-        for d in last_dets:
+        with _state_lock:
+            dets = list(_last_dets)
+            masks = list(_last_masks)
+        for d in dets:
             canvas = draw_box_label(canvas, d["box"], d["label"], d["score"])
+        if _ui_state.get("show_masks", False) and masks:
+            # Overlay masks with user-selected color/alpha
+            col = _ui_state.get("mask_color", (0, 255, 0))
+            alpha = float(_ui_state.get("mask_alpha", 0.35))
+            for m in masks:
+                canvas = overlay_mask(canvas, m, color=col, alpha=alpha)
+        # Status banner with detection/mask counts and segmenter state
+        try:
+            if not _ui_state.get("show_masks", False):
+                masks_info = "off"
+            elif _segmenter is None:
+                masks_info = "no-seg"
+            else:
+                masks_info = str(len(masks))
+            banner = f"Detections: {len(dets)}  |  Masks: {masks_info}"
+            canvas = put_caption(canvas, banner, org=(10, 24))
+        except Exception:
+            pass
+        # Downscale stream for bandwidth if configured
+        if _stream_max_side and max(canvas.shape[0], canvas.shape[1]) > _stream_max_side:
+            H, W = canvas.shape[:2]
+            scale = _stream_max_side / float(max(H, W))
+            nw, nh = int(round(W * scale)), int(round(H * scale))
+            canvas = cv2.resize(canvas, (nw, nh), interpolation=cv2.INTER_AREA)
         ok, buf = cv2.imencode('.jpg', canvas)
         if not ok:
             continue
         jpg = buf.tobytes()
         yield (b"--frame\r\n"
                b"Content-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n")
-        i += 1
         time.sleep(0.03)  # ~30-33 FPS cap
 
 
@@ -129,6 +216,63 @@ async def chat(req: ChatRequest):
         do_sample=req.do_sample if req.do_sample is not None else True,
     )
     return {"answer": ans}
+
+
+class SettingsRequest(BaseModel):
+    show_masks: Optional[bool] = None
+    mask_color: Optional[str] = None  # hex like #RRGGBB
+    mask_alpha: Optional[float] = None  # 0..1
+
+
+def _bgr_to_hex(color: Tuple[int, int, int]) -> str:
+    b, g, r = color
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def _hex_to_bgr(s: str) -> Tuple[int, int, int]:
+    s = s.strip()
+    if s.startswith('#'):
+        s = s[1:]
+    if len(s) != 6:
+        raise ValueError("Expected hex color like #RRGGBB")
+    r = int(s[0:2], 16)
+    g = int(s[2:4], 16)
+    b = int(s[4:6], 16)
+    return (b, g, r)
+
+
+# UI-adjustable state for overlays
+_ui_state = {
+    "show_masks": bool(_cfg.get("visualize", {}).get("show_masks", False)),
+    "mask_color": (0, 255, 0),  # BGR
+    "mask_alpha": 0.35,
+}
+
+
+@app.get("/settings")
+def get_settings():
+    return {
+        "show_masks": _ui_state["show_masks"],
+        "mask_color": _bgr_to_hex(_ui_state["mask_color"]),
+        "mask_alpha": _ui_state["mask_alpha"],
+    }
+
+
+@app.post("/settings")
+def set_settings(req: SettingsRequest):
+    if req.show_masks is not None:
+        _ui_state["show_masks"] = bool(req.show_masks)
+    if req.mask_color is not None:
+        try:
+            _ui_state["mask_color"] = _hex_to_bgr(req.mask_color)
+        except Exception:
+            pass
+    if req.mask_alpha is not None:
+        try:
+            _ui_state["mask_alpha"] = float(max(0.0, min(1.0, req.mask_alpha)))
+        except Exception:
+            pass
+    return get_settings()
 
 
 app.mount("/", StaticFiles(directory="src/server/web", html=True), name="web")

@@ -3,14 +3,35 @@ from src.utils import FPSTracker, get_device
 from src.capture import open_source, read_frame
 from src.visualize import draw_box_label, put_caption, put_fps
 from src.detector.yolo_v8 import YOLOv8Detector
+from src.detector.qwen_vl import QwenVLBBoxDetector
 from src.caption.blip import BLIPCaptioner
 from src.caption.blip_vqa import BLIPVQA
 from src.caption.qwenvl import QwenVL
 
 
 def build_detector(cfg):
-    m = cfg["detector"]["yolo_v8"]
-    return YOLOv8Detector(weights=m["weights"], conf=cfg["conf_thresh"], iou=cfg["iou_thresh"], imgsz=m.get("imgsz", 640))
+    det_cfg = cfg["detector"]
+    backend = det_cfg.get("backend", "yolo_v8")
+    if backend == "yolo_v8":
+        m = det_cfg["yolo_v8"]
+        return YOLOv8Detector(weights=m["weights"], conf=cfg["conf_thresh"], iou=cfg["iou_thresh"], imgsz=m.get("imgsz", 640))
+    elif backend == "qwen_vl":
+        m = det_cfg["qwen_vl"]
+        return QwenVLBBoxDetector(
+            model_name=m["model_name"],
+            device=m["device"],
+            fp16=m["fp16"],
+            max_objects=m.get("max_objects", 8),
+            resize_shorter=m.get("resize_shorter", 768),
+            max_new_tokens=m.get("max_new_tokens", 128),
+            temperature=m.get("temperature", 0.2),
+            top_p=m.get("top_p", 0.8),
+            top_k=m.get("top_k", 40),
+            repetition_penalty=m.get("repetition_penalty", 1.05),
+            do_sample=m.get("do_sample", True),
+        )
+    else:
+        raise ValueError(f"Unknown detector backend: {backend}")
 
 
 def build_captioner(cfg):

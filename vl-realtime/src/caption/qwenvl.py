@@ -31,7 +31,17 @@ class QwenVL:
         top_k: int = 50,
         repetition_penalty: float = 1.1,
         do_sample: bool = True,
+        resize_shorter: int | None = None,
     ):
+        # Optional resize to speed up VLM inference
+        if resize_shorter is not None:
+            h, w = bgr.shape[:2]
+            max_side = max(h, w)
+            if max_side > resize_shorter:
+                scale = resize_shorter / float(max_side)
+                nw, nh = int(round(w * scale)), int(round(h * scale))
+                import cv2
+                bgr = cv2.resize(bgr, (nw, nh), interpolation=cv2.INTER_AREA)
         img = Image.fromarray(bgr[:, :, ::-1])  # BGR->RGB
         messages = [
             {

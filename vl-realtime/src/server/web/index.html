@@ -42,6 +42,21 @@
         </label>
       </div>
 
+      <div style="padding: 10px 16px; border-top: 1px solid #22252b; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: center;">
+        <label style="display:flex; align-items:center; gap:10px;">
+          <input id="showMasks" type="checkbox" />
+          <span>Show masks</span>
+        </label>
+        <label style="display:flex; align-items:center; gap:10px; justify-content: flex-end;">
+          <span>Mask color:</span>
+          <input id="maskColor" type="color" value="#00ff00" style="width:40px; height:32px; background:#0b0d12; border:1px solid #22252b; border-radius:6px;">
+        </label>
+        <label style="display:flex; flex-direction:column; gap:6px; grid-column: span 2;">
+          <span>Mask alpha (opacity): <b id="alphaVal">0.35</b></span>
+          <input id="maskAlpha" type="range" min="0" max="1" step="0.05" value="0.35">
+        </label>
+      </div>
+
       <div class="input">
         <input id="q" type="text" placeholder="What is on the table?" />
         <button id="ask">Send</button>
