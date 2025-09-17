@@ -1,3 +1,4 @@
+import argparse
 import time
 import threading
 import cv2, yaml, uvicorn
@@ -7,35 +8,66 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from typing import Optional, Tuple
-from src.pipeline import build_detector, build_captioner, build_vqa
+from src.pipeline import build_detector, build_captioner, build_vqa, apply_overrides
 from src.visualize import draw_box_label, overlay_mask, put_caption
 from src.segment.sam2 import SAM2Segmenter
 
 
+def _parse_cli_args():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--config", default="config/default.yaml")
+    parser.add_argument("--models", default="config/models.yaml")
+    parser.add_argument("--detector-backend", choices=["yolo_v8", "qwen_vl"], help="Override detector backend")
+    parser.add_argument("--captioner-backend", choices=["blip"], help="Override captioner backend")
+    parser.add_argument("--vqa-backend", choices=["blip_vqa", "qwenvl"], help="Override VQA backend")
+    parser.add_argument("--segmenter-backend", choices=["sam2", "sam_v1", "none"], help="Override segmenter backend or disable")
+    args, unknown = parser.parse_known_args()
+    if unknown:
+        print(f"[server] ignoring unknown args: {unknown}")
+    return args
+
+
 app = FastAPI()
-_cfg = yaml.safe_load(open("config/default.yaml"))
-_models = yaml.safe_load(open("config/models.yaml"))
+_args = _parse_cli_args()
+_cfg = yaml.safe_load(open(_args.config))
+_models = yaml.safe_load(open(_args.models))
+_overrides = {}
+if getattr(_args, 'detector_backend', None):
+    _overrides['detector'] = _args.detector_backend
+if getattr(_args, 'captioner_backend', None):
+    _overrides['captioner'] = _args.captioner_backend
+if getattr(_args, 'vqa_backend', None):
+    _overrides['vqa'] = _args.vqa_backend
+if getattr(_args, 'segmenter_backend', None):
+    _overrides['segmenter'] = _args.segmenter_backend
+apply_overrides(_cfg, _models, _overrides if _overrides else None)
 
 _detector = build_detector({"detector": _models["detector"], **_cfg})
 _captioner = build_captioner({"captioner": _models["captioner"]})
 _vqa = build_vqa({"vqa": _models["vqa"]})
 
+print(f"[detector] backend active: {_models['detector']['backend']}")
+print(f"[chat] backend active: {_models['vqa']['backend']}")
+
 # Segmenter
 _seg_cfg = _models.get("segmenter", {})
 _seg_backend = _seg_cfg.get("backend", "sam2")
-_seg_params = _seg_cfg.get(_seg_backend, {})
 _segmenter = None
-try:
-    _segmenter = SAM2Segmenter(backend=_seg_backend, **_seg_params)
-except Exception as e:
-    print(f"[segmenter] failed to init '{_seg_backend}': {e}")
-    # Try fallback to SAM v1 if configured
+if _seg_backend:
+    _seg_params = _seg_cfg.get(_seg_backend, {})
     try:
-        _segmenter = SAM2Segmenter(backend="sam_v1", **_seg_cfg.get("sam_v1", {}))
-        print("[segmenter] fallback to sam_v1 initialized")
-    except Exception as e2:
-        print(f"[segmenter] sam_v1 fallback failed: {e2}")
-        _segmenter = None
+        _segmenter = SAM2Segmenter(backend=_seg_backend, **_seg_params)
+    except Exception as e:
+        print(f"[segmenter] failed to init '{_seg_backend}': {e}")
+        # Try fallback to SAM v1 if configured
+        try:
+            _segmenter = SAM2Segmenter(backend="sam_v1", **_seg_cfg.get("sam_v1", {}))
+            print("[segmenter] fallback to sam_v1 initialized")
+        except Exception as e2:
+            print(f"[segmenter] sam_v1 fallback failed: {e2}")
+            _segmenter = None
+else:
+    print("[segmenter] backend disabled")
 print(f"[segmenter] backend active: {('none' if _segmenter is None else _segmenter.backend)}")
 
 # Performance tuning
@@ -48,6 +80,34 @@ _stream_max_side = int(_perf.get("stream_max_side", 960))
 _last_dets = []
 _last_masks = []
 _state_lock = threading.Lock()
+
+
+def _build_segmentation_context(dets, masks, frame_shape):
+    if not dets or not masks:
+        return ""
+    H, W = frame_shape[:2]
+    total_pixels = float(max(1, H * W))
+    parts = []
+    for det, mask in zip(dets, masks):
+        if mask is None:
+            continue
+        try:
+            count = float(np.count_nonzero(mask))
+        except Exception:
+            continue
+        if count <= 0:
+            continue
+        frac = max(0.0, min(100.0, (count / total_pixels) * 100.0))
+        box = det.get("box", [0, 0, 0, 0])
+        label = det.get("label", "object")
+        try:
+            bx = [int(round(v)) for v in box]
+        except Exception:
+            bx = [0, 0, 0, 0]
+        parts.append(f"{label} (~{frac:.1f}% area) near box {bx}")
+    if not parts:
+        return ""
+    return "Segmentation summary: " + "; ".join(parts) + "."
 
 
 class _Camera:
@@ -205,9 +265,17 @@ async def chat(req: ChatRequest):
     frame = _cam.get_latest()
     if frame is None:
         return {"answer": "No frame available yet. Please try again in a moment."}
+    with _state_lock:
+        dets_snapshot = list(_last_dets)
+        masks_snapshot = list(_last_masks)
+    seg_context = _build_segmentation_context(dets_snapshot, masks_snapshot, frame.shape)
+    question = req.question
+    if seg_context:
+        question = f"{seg_context}\nUse this context to answer the question: {req.question}"
+
     ans = _vqa.answer_from_bgr(
         frame,
-        req.question,
+        question,
         max_new_tokens=req.max_new_tokens or 128,
         temperature=req.temperature if req.temperature is not None else 0.8,
         top_p=req.top_p if req.top_p is not None else 0.9,
