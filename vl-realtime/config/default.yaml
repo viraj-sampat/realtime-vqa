@@ -1,28 +1,25 @@
-device: "cuda"            # "cuda" or "cpu"
-source: "webcam"          # "webcam" or path/to/video.mp4
+device: "cuda"
+source: "webcam"
 webcam_index: 0
 img_size: 640
-conf_thresh: 0.4
-iou_thresh: 0.5
+conf_thresh: 0.25
+iou_thresh: 0.45
 max_det: 50
-
-caption:
-  do_scene: true
-  max_new_tokens: 20
 
 visualize:
   show_boxes: true
-  show_labels: true
-  show_scene_caption: true
+  show_masks: false
   show_fps: true
-  show_masks: true
+  mask_color: "#00ff00"
+  mask_alpha: 0.35
+  chat_overlay_seconds: 10
 
 performance:
-  # Background inference cadence and sizes
-  detector_period_ms: 200     # run detector every 200ms (~5 FPS)
-  segmenter_period_ms: 250    # run segmenter every 250ms (~4 FPS)
-  stream_max_side: 960        # downscale output stream's max side for bandwidth
+  detector_period_ms: 200
+  stream_max_side: 960
 
-server:
-  host: "0.0.0.0"
-  port: 8000
+controls:
+  prompt_free_hotkey: "p"
+  chat_hotkey: "c"
+  mask_hotkey: "m"
+

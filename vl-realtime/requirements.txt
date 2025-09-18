@@ -1,19 +1,16 @@
-# Core
 opencv-python
 numpy
 pillow
 pyyaml
-tqdm
+num2words
 
-# Torch: install CUDA wheel separately per README (see README for command)
-torch==2.6.0
-torchvision==0.21.0
-torchaudio==2.6.0
+# Torch stack via manual install per README
+# (torch/vision/audio pinned in setup instructions)
 
 # Detection
-ultralytics>=8.2.0
+ultralytics>=8.3.0
 
-# Captioning (local, no API)
+# VQA / transformers
 transformers>=4.45
 accelerate
 safetensors
@@ -22,7 +19,3 @@ sentencepiece
 # Service
 fastapi
 uvicorn[standard]
-python-multipart
-
-# Segmentation
-segment-anything

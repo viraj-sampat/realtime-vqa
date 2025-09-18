@@ -1,114 +1,125 @@
-````markdown
-# VL Realtime (Bounding Boxes + Scene Captioning)
+# VL Realtime - YOLOE + SmolVLM2
 
-Real-time vision pipeline with:
-- **Bounding boxes** `config/default.yaml`: runtime config (device, thresholds, UI toggles)
-* `config/models.yaml`: model choices/weights; defaults:
-  * Detection backend: `yolo_v8` with `yolov8s.pt` (switch to `qwen_vl` for zero-shot boxes)
-  * Captioner backend: `blip` with `Salesforce/blip-image-captioning-base`
-  * VQA backend: `qwenvl` with `Qwen/Qwen2-VL-2B-Instruct` (optional `blip_vqa`)
-  * Segmenter backend: `sam_v1` with `sam_vit_b_01ec64.pth` (optional `sam2`, or disable with CLI flag)
-## Notes
+Real-time multimodal pipeline that pairs **Ultralytics YOLOE** for detection + segmentation with **SmolVLM2** for vision-language question answering. Everything runs locally once model weights are downloaded.
 
-* Everything runs locally, offline after the first model download.
-* No API keys or paid services required.
-* For better FPS, try:
-  
-  * Reduce detector refresh (frames) in `src/server/api.py` (search for `i % 5 == 0`)
-  * Use smaller Qwen2‑VL model or switch back to YOLOv8 in `config/models.yaml` for boxes
-  * Disable `visualize.show_masks` or limit mask refresh
-  * Reduce caption refresh rate (see `src/pipeline.py`)
+- Prompt-free YOLOE tracking is idle by default; toggle it on or off from the web UI or by asking the chat.
+- Ask SmolVLM2 about the live scene and drive YOLOE via natural language ("detect the person", "track the red cup").
+- Segmentation masks come directly from YOLOE, so no SAM dependency is required.
 
-## Segmentation (SAM 2.1 or SAM v1)
+## Project Layout
 
-This repo supports masks from Meta SAM 2.1 (preferred) with a fallback to SAM v1.
-
-- Configure in `config/models.yaml` under `segmenter`:
-  - `backend: "sam2"` for SAM 2.1 or `backend: "sam_v1"` for SAM v1
-  - Set your local `checkpoint` path and (for SAM 2.1) the `model_cfg`
-  - Toggle overlay via `visualize.show_masks`
-
-Example (SAM 2.1):
-```yaml
-segmenter:
-  backend: "sam2"
-  sam2:
-    checkpoint: "checkpoints/sam2.1_hiera_large.pt"
-    model_cfg: "sam2_hiera_l.yaml"
-    device: "auto"
-    fp16: true
+```
+config/
+  default.yaml   # runtime source + visualization settings
+  models.yaml    # detector + VQA model weights / defaults
+src/
+  app.py         # desktop (OpenCV) UI
+  pipeline.py    # realtime loop backing app.py
+  server/api.py  # FastAPI service + web UI
+  detector/yolo_e.py
+  caption/smolvlm2.py
+  nlp/intent.py  # lightweight intent parsing for chat commands
 ```
 
-Fallback (SAM v1):
+## Setup
+
+1. Create and activate an environment (example)
+   ```bash
+   conda env create -f environment.yml
+   conda activate vl-realtime
+   ```
+2. Install the CUDA-enabled PyTorch stack (adjust the wheel index if you need a different CUDA version)
+   ```bash
+   python -m pip install --upgrade --index-url https://download.pytorch.org/whl/cu124 \
+       torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0
+   ```
+3. Install the project Python dependencies
+   ```bash
+   python -m pip install -r requirements.txt
+   ```
+4. Download YOLOE weights if you have not already (see Ultralytics docs) and place them where `config/models.yaml` expects (`yoloe-11s-seg-pf.pt` by default).
+
+The first launch will also download SmolVLM2 from Hugging Face for local inference. SmolVLM2 requires `num2words`; this is now part of `requirements.txt`, so make sure you run the install step inside the same environment you use to execute the app.
+
+**Verify Ultralytics:** YOLOE ships with Ultralytics 8.3.0+. After installing the requirements, confirm the class is available from the same interpreter you will run the app with:
+```bash
+python -c "from importlib import import_module; module = import_module('ultralytics'); print('YOLOE available' if getattr(module, 'YOLOE', None) else 'YOLOE missing')"
+```
+If the command reports "YOLOE missing", upgrade Ultralytics in that environment with `python -m pip install --upgrade ultralytics`.
+
+## Running
+
+### Desktop loop
+```bash
+python -m src.app
+```
+Keyboard controls (from `config/default.yaml`):
+- `c` : open chat prompt in the terminal
+- `p` : toggle prompt-free tracking
+- `m` : toggle mask overlay
+- `ESC` : exit
+
+### FastAPI server + browser UI
+```bash
+python -m src.server.api
+# open http://localhost:8000
+```
+Browser UI highlights:
+- Header button toggles prompt-free tracking.
+- Chat panel streams SmolVLM2 answers and controller acknowledgements.
+- Status line summarizes current detector and tracker state.
+
+## Interaction Model
+
+- **Detect objects** by asking: "Detect the bicycles" → YOLOE switches to text-prompt detection.
+- **Track objects**: "Track the yellow mug" enables segmentation masks for that class.
+- **Stop**: "Stop tracking" or "Stop detection".
+- **Prompt-free**: "Enable prompt-free detection" (or use the button) tracks everything YOLOE sees.
+- Ask open-ended questions ("What is happening on the desk?") and SmolVLM2 will answer using the latest frame (with segmentation context when available).
+
+## Configuration
+
+### `config/models.yaml`
 ```yaml
-segmenter:
-  backend: "sam_v1"
-  sam_v1:
-    checkpoint: "checkpoints/sam_vit_h_4b8939.pth"
-    model_type: "vit_h"
-    device: "auto"
-    fp16: true
+detector:
+  backend: "yolo_e"
+  yolo_e:
+    weights: "yoloe-11s-seg-pf.pt"
+    prompt_free_default: false
+    tracking_default: []
+
+vqa:
+  backend: "smolvlm2"
+  smolvlm2:
+    model_name: "HuggingFaceTB/SmolVLM2-2.2B-Instruct"
 ```
 
-Install notes:
-- SAM v1 is installed automatically via `segment-anything` in `requirements.txt`.
-- SAM 2.1 Python package may not be on PyPI; install from source if needed (e.g., `pip install git+https://github.com/facebookresearch/segment-anything-2`). Ensure your CUDA/driver setup matches its requirements.
+### `config/default.yaml`
+Key fields:
+- `source` / `webcam_index`
+- `visualize.show_masks`, `mask_color`, `mask_alpha`
+- `performance.detector_period_ms`
+- Hotkeys under `controls`
+
+Modify these files (or provide custom copies) to adjust defaults. Both the CLI and server read them on startup.
+
+## Performance Tips
+
+- Use the smaller YOLOE checkpoints for faster FPS if needed.
+- Increase `performance.detector_period_ms` to run the detector less frequently on low-end GPUs.
+- Disable mask overlay (`visualize.show_masks: false`) to reduce compositing overhead.
+- SmolVLM2 runs locally; lower `max_new_tokens` or temperature in `config/models.yaml` if responses are too verbose or slow.
 
 ## Troubleshooting
 
-* **Video device not found**: update `webcam_index` in `config/default.yaml`.
-* **Slow FPS**: lower `img_size`, use smaller YOLO weights, or upgrade GPU drivers.
-* **CUDA not available**: reinstall PyTorch with the correct CUDA wheel; ensure NVIDIA drivers are installed.
-* **Version mismatch (e.g., torchaudio requires torch==X.Y.Z)**: reinstall all three via pip with matching CUDA wheels:
-  ```bash
-  pip uninstall -y torch torchvision torchaudio
-  pip install --index-url https://download.pytorch.org/whl/cu124 torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0
-  ```
-* **Conda/pip mixing causing conflicts (NumPy/Scipy/Numba)**: Avoid mixing conda-installed scientific packages with pip upgrades in the same env. Prefer this minimal env (from `environment.yml`) and install everything else with pip as shown above. If you see resolver warnings, remove legacy packages you don’t need (e.g., `conda remove scipy numba daal4py`) or create a fresh env.
-
-## Docker (GPU)
-
-Build and run the FastAPI server with GPU acceleration using NVIDIA Container Toolkit:
-
-```bash
-docker build -t vl-realtime ./vl-realtime
-docker run --gpus all -p 8000:8000 vl-realtime
-# open http://localhost:8000 to view video + chat
-```
-
-Notes:
-- Image installs cu124 Torch wheels inside `python:3.11-slim` and requires a host GPU driver compatible with CUDA 12.4.
-- For better cold-starts, you can persist HF cache: `-v hf:/root/.cache/huggingface`.
+- **Webcam unavailable**: update `webcam_index` or confirm the device is free.
+- **CUDA errors**: ensure the installed torch wheel matches your driver (see setup step 2).
+- **Slow UI**: toggle prompt-free off when you only need on-demand detection via chat.
+- **Model downloads too slow**: set `HF_HOME` to a persistent cache location before first launch.
+- **Class import mismatch (YOLOE missing)**: run the Ultralytics check command above in the same shell you use for the app; reinstall Ultralytics if necessary.
+- **SmolVLM2 processor errors about `num2words`**: reinstall project requirements inside the active environment (`python -m pip install -r requirements.txt`).
+- **Intent parser fallback message**: The console may print `[intent] zero-shot classifier unavailable...`; this just means offline keyword parsing is in use and can be ignored unless you want HF zero-shot support.
 
 ## License
 
 MIT
-
-```
-
----
-
-> After generating files, run:
-> 1) `conda env create -f environment.yml && conda activate vl-realtime`  
-> 2) `pip install --index-url https://download.pytorch.org/whl/cu124 torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0`  
-> 3) `pip install -r requirements.txt`  
-> 4) `python -m src.app` (ESC to quit)
-
-Please generate all files exactly as specified and ensure the code is syntactically correct and runnable.
-```
-
-### Runtime Model Options
-
-The CLI for both the local app (python -m src.app) and the server (python -m src.server.api) accepts optional backend overrides so you can mix and match components without editing YAML.
-Valid choices are defined in config/models.yaml:
-
-- Detectors: yolo_v8, qwen_vl
-- Captioners: blip
-- VQA / chat: qwenvl, blip_vqa
-- Segmenters: sam2, sam_v1, none (disables masks)
-
-Default combination: detector yolo_v8 + captioner blip + VQA qwenvl + segmenter sam_v1 (masks enabled).
-
-Examples:
-    python -m src.app --detector-backend qwen_vl --segmenter-backend none
-    python -m src.server.api --vqa-backend blip_vqa --detector-backend yolo_v8

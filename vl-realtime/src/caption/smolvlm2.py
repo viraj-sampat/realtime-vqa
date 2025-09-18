@@ -55,12 +55,31 @@ class SmolVLM2VQA:
         """Generate an answer given a BGR frame and a textual question."""
         if bgr is None:
             return ""
+        user_prompt = str(question or "").strip()
+        if not user_prompt:
+            user_prompt = "Describe the current scene."
         image = Image.fromarray(bgr[:, :, ::-1])
-        inputs = self.processor(
-            text=[question],
-            images=[image],
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image", "image": image},
+                    {"type": "text", "text": user_prompt},
+                ],
+            }
+        ]
+        inputs = self.processor.apply_chat_template(
+            messages,
+            add_generation_prompt=True,
+            tokenize=True,
+            return_dict=True,
             return_tensors="pt",
-        ).to(self.device)
+        )
+        inputs = inputs.to(self.device)
+        if self.dtype is not None:
+            for key, value in inputs.items():
+                if isinstance(value, torch.Tensor) and value.dtype.is_floating_point:
+                    inputs[key] = value.to(dtype=self.dtype)
 
         generation_kwargs = dict(
             max_new_tokens=max_new_tokens,
@@ -71,8 +90,13 @@ class SmolVLM2VQA:
             repetition_penalty=repetition_penalty,
         )
         output_ids = self.model.generate(**inputs, **generation_kwargs)
-        answer = self.processor.batch_decode(output_ids, skip_special_tokens=True)[0]
+        input_len = inputs["input_ids"].shape[-1]
+        generated_ids = output_ids[:, input_len:]
+        if generated_ids.numel() == 0:
+            generated_ids = output_ids
+        answer = self.processor.batch_decode(generated_ids, skip_special_tokens=True)[0]
         return answer.strip()
+
 
 
 __all__ = ["SmolVLM2VQA"]
