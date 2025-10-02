@@ -23,3 +23,6 @@ controls:
   chat_hotkey: "c"
   mask_hotkey: "m"
 
+vlm:
+  context_frames: 6
+  context_stride: 1

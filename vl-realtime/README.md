@@ -75,7 +75,7 @@ Browser UI highlights:
 - **Track objects**: "Track the yellow mug" enables segmentation masks for that class.
 - **Stop**: "Stop tracking" or "Stop detection".
 - **Prompt-free**: "Enable prompt-free detection" (or use the button) tracks everything YOLOE sees.
-- Ask open-ended questions ("What is happening on the desk?") and SmolVLM2 will answer using the latest frame (with segmentation context when available).
+- Ask open-ended questions ("What is happening on the desk?") and SmolVLM2 will answer using a short stack of recent frames, so temporal phrasing like "What just happened?" works out of the box.
 
 ## Configuration
 
@@ -91,7 +91,7 @@ detector:
 vqa:
   backend: "smolvlm2"
   smolvlm2:
-    model_name: "HuggingFaceTB/SmolVLM2-2.2B-Instruct"
+    model_name: "HuggingFaceTB/SmolVLM2-500M-Video-Instruct"
 ```
 
 ### `config/default.yaml`
@@ -100,6 +100,7 @@ Key fields:
 - `visualize.show_masks`, `mask_color`, `mask_alpha`
 - `performance.detector_period_ms`
 - Hotkeys under `controls`
+- VLM context (`vlm.context_frames`, `vlm.context_stride`) controlling how many buffered frames feed the vision-language model
 
 Modify these files (or provide custom copies) to adjust defaults. Both the CLI and server read them on startup.
 
@@ -109,6 +110,7 @@ Modify these files (or provide custom copies) to adjust defaults. Both the CLI a
 - Increase `performance.detector_period_ms` to run the detector less frequently on low-end GPUs.
 - Disable mask overlay (`visualize.show_masks: false`) to reduce compositing overhead.
 - SmolVLM2 runs locally; lower `max_new_tokens` or temperature in `config/models.yaml` if responses are too verbose or slow.
+- The VLM inference runs on a background worker so the video loop stays responsive while answers are generated.
 
 ## Troubleshooting
 

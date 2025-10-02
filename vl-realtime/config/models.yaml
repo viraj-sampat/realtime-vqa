@@ -12,6 +12,15 @@ detector:
 vqa:
   backend: "smolvlm2"
   smolvlm2:
+    model_name: "HuggingFaceTB/SmolVLM2-500M-Video-Instruct"
+    device: "auto"
+    max_new_tokens: 128
+    temperature: 0.8
+    top_p: 0.9
+    top_k: 50
+    repetition_penalty: 1.05
+    do_sample: true
+  smolvlm2_large:
     model_name: "HuggingFaceTB/SmolVLM2-2.2B-Instruct"
     device: "auto"
     max_new_tokens: 128

@@ -1,4 +1,4 @@
-﻿import time
+import time
 from collections import deque
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -126,6 +126,8 @@ def run_realtime(cfg_path: str = "config/default.yaml", models_path: str = "conf
         do_sample=bool(vqa_cfg.get("do_sample", True)),
     )
 
+    vqa_executor = ThreadPoolExecutor(max_workers=1) if vqa is not None else None
+    pending_vqa: Optional[Dict[str, Any]] = None
     cap = open_source(source, webcam_index)
     print("[source] streaming from", source if source != "webcam" else f"webcam index {webcam_index}")
     print("[detector] YOLOE backend ready")
@@ -156,6 +158,27 @@ def run_realtime(cfg_path: str = "config/default.yaml", models_path: str = "conf
             vlm_buffer.append(frame.copy())
         fps.tick()
         now = time.time()
+
+        if pending_vqa is not None and pending_vqa["future"].done():
+            future = pending_vqa["future"]
+            question_text = pending_vqa["question"]
+            control_ack = pending_vqa["control_ack"]
+            try:
+                answer = future.result()
+                fragments = [f"Q: {question_text}", f"A: {answer}"]
+                if control_ack:
+                    ack_text = " | ".join(control_ack)
+                    print(f"[control] {ack_text}")
+                    fragments.append(ack_text)
+                chat_overlay = " | ".join(fragments)
+                chat_overlay_expiry = time.time() + chat_overlay_seconds
+                print(f"[chat] {answer}")
+            except Exception as exc:
+                error_text = f"[chat] VQA failed: {exc}"
+                print(error_text)
+                chat_overlay = error_text
+                chat_overlay_expiry = time.time() + chat_overlay_seconds
+            pending_vqa = None
 
         if now - last_det_ts >= det_period:
             dets = controller(frame)
@@ -231,20 +254,24 @@ def run_realtime(cfg_path: str = "config/default.yaml", models_path: str = "conf
                 prompt = question_text
                 if seg_context:
                     prompt = f"{seg_context}\nUse this context to answer the question: {question_text}"
+                if vqa is None or vqa_executor is None:
+                    print('[chat] VQA backend unavailable.')
+                    continue
+                if pending_vqa is not None:
+                    print('[chat] Another question is already being processed. Please wait.')
+                    continue
                 frames_for_vqa = list(vlm_buffer)[-vlm_context:]
                 if not frames_for_vqa:
                     frames_for_vqa = [frame.copy()]
                 else:
                     frames_for_vqa = [f.copy() for f in frames_for_vqa]
-                answer = vqa.answer_from_frames(frames_for_vqa, prompt, **vqa_params)
-                fragments = [f"Q: {question_text}", f"A: {answer}"]
-                if control_ack:
-                    ack_text = " | ".join(control_ack)
-                    print(f"[control] {ack_text}")
-                    fragments.append(ack_text)
-                chat_overlay = " | ".join(fragments)
+                future = vqa_executor.submit(lambda: vqa.answer_from_frames(frames_for_vqa, prompt, **vqa_params))
+                pending_vqa = {"future": future, "question": question_text, "control_ack": control_ack or []}
+                chat_overlay = f"Q: {question_text} | Processing..."
                 chat_overlay_expiry = now + chat_overlay_seconds
-                print(f"[chat] {answer}")
+                continue
 
     cap.release()
     cv2.destroyAllWindows()
+    if vqa_executor is not None:
+        vqa_executor.shutdown(wait=False)

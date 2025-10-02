@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 import uvicorn
 import yaml
+import json
 from functools import partial
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse, JSONResponse
@@ -16,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from src.detector.yolo_e import YOLOEDetector, YOLOEController
-from src.caption.smolvlm2 import SmolVLM2VQA
+from src.caption.smolvlm2 import SmolVLM2VQA, _trim_to_sentence
 from src.visualize import draw_box_label, overlay_mask, put_caption
 
 
@@ -327,7 +328,7 @@ def toggle_prompt_free():
 
 
 @app.post("/chat")
-async def chat(req: ChatRequest):
+async def chat(req: ChatRequest, stream: bool = False):
     question = (req.question or "").strip()
     if not question:
         return {"answer": "", "ack": [], "status": _controller.status_text()}
@@ -365,8 +366,63 @@ async def chat(req: ChatRequest):
     if req.do_sample is not None:
         params["do_sample"] = bool(req.do_sample)
 
+    frames_for_vqa = _cam.get_last_frames(_vlm_context, _vlm_stride)
+    if not frames_for_vqa:
+        frames_for_vqa = [frame.copy()]
+    else:
+        frames_for_vqa = [f.copy() for f in frames_for_vqa]
+
+    if stream:
+        async def event_generator():
+            loop = asyncio.get_running_loop()
+            queue: asyncio.Queue = asyncio.Queue()
+
+            def producer():
+                try:
+                    for delta in _vqa.stream_answer_from_frames(frames_for_vqa, prompt, **params):
+                        asyncio.run_coroutine_threadsafe(queue.put({"delta": delta}), loop)
+                except Exception as exc:  # propagate error
+                    asyncio.run_coroutine_threadsafe(queue.put({"error": str(exc)}), loop)
+                finally:
+                    asyncio.run_coroutine_threadsafe(queue.put({"done": True}), loop)
+
+            threading.Thread(target=producer, daemon=True).start()
+            answer_parts: List[str] = []
+            while True:
+                item = await queue.get()
+                if "delta" in item:
+                    token = item["delta"]
+                    if token:
+                        answer_parts.append(token)
+                        yield f"data: {json.dumps({'delta': token})}\n\n"
+                elif "error" in item:
+                    payload = {
+                        "error": f"VQA inference failed: {item['error']}",
+                        "ack": control_ack,
+                        "status": _controller.status_text(),
+                        "done": True,
+                    }
+                    yield f"data: {json.dumps(payload)}\n\n"
+                    break
+                elif item.get("done"):
+                    answer_text = _trim_to_sentence("".join(answer_parts))
+                    payload = {
+                        "answer": answer_text,
+                        "ack": control_ack,
+                        "status": _controller.status_text(),
+                        "done": True,
+                    }
+                    yield f"data: {json.dumps(payload)}\n\n"
+                    break
+
+        return StreamingResponse(event_generator(), media_type="text/event-stream")
+
     try:
-        answer = _vqa.answer_from_bgr(frame, prompt, **params)
+        loop = asyncio.get_running_loop()
+        answer = await loop.run_in_executor(
+            None,
+            lambda: _vqa.answer_from_frames(frames_for_vqa, prompt, **params),
+        )
     except Exception as exc:
         print(f"[chat] VQA inference failed: {exc}")
         return JSONResponse(
@@ -374,6 +430,7 @@ async def chat(req: ChatRequest):
             content={"error": f"VQA inference failed: {exc}", "ack": control_ack, "status": _controller.status_text()},
         )
     return {"answer": answer, "ack": control_ack, "status": _controller.status_text()}
+
 
 
 app.mount("/", StaticFiles(directory="src/server/web", html=True), name="web")
